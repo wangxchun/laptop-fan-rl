@@ -24,6 +24,8 @@ Paired difference vs. the factory curve: −0.148 W, 95% bootstrap CI [−0.159,
 
 **The main finding:** pure RL saves power on the test set but **is not safe to ship**. Under sustained heat it never saw in training, it throttles up to 9% of the work, against 0.3% for the factory curve. The fix was a division of labour, not more training: RL controls light and medium use, and under sustained heavy load the fan never runs slower than the factory curve.
 
+Because that rule was tuned on the stress tests, I then validated it on **six new heavy workloads held out from both training and tuning**. Throttling stayed within 0.02 percentage points of the factory curve on every one, while pure RL lost 1.7–12% of the work on five of them ([details](#independent-validation-on-held-out-workloads)).
+
 ![Stress tests](figures/stress_throttling.png)
 
 ## The problem
@@ -126,6 +128,26 @@ Ablation: forcing the fan off at idle drops the saving from 3.7% to 1.0%, so abo
 
 The key was to react to signals of *sustained* heat (load average, heatsink temperature) instead of *current* heat (die temperature). The heatsink's time constant is two minutes, so waiting for the die to get hot is too late.
 
+## Independent validation on held-out workloads
+
+The handover thresholds (60% load, 60 °C heatsink) were chosen by comparing variants on the stress tests above, so those results are no longer a clean test. To check that the rule wasn't overfitted to them, I defined six new heavy workloads **before running anything**, on new random seeds, and evaluated the shipped controllers from all three training seeds once ([`fan_lab/holdout_test.py`](fan_lab/holdout_test.py), 400 episodes each).
+
+| Held-out workload | What it tests | Factory | Pure RL v2 | **Shipped** |
+|---|---|---|---|---|
+| Long video export | 12–17 min nonstop at 90% CPU (training scenes last ≤ 8 min) | 0 | 2.03 | **0** |
+| Hot video call | 20-min call with screen sharing, room 34–38 °C | 0 | 0.64 | **0** |
+| Gaming, 20 W GPU | more GPU heat than the 15 W used when tuning | 1.58 | 9.56 | **1.60** |
+| GPU-heavy, mid CPU | 50% CPU + 18 W GPU: CPU stays **below** the 60% load trigger | 0 | 4.09 | **0** |
+| Compile marathon | 2–4 min full-load bursts, short pauses, for 20 min | 0.021 | 3.08 | **0.021** |
+| Gaming, new seeds | the original gaming condition on unseen episodes | 0.295 | 6.18 | **0.301** |
+
+*Work lost to throttling, %, training seed 0. Seeds 1 and 2 give the same picture.*
+
+- **The handover rule generalises.** Across all three seeds, the shipped controller stays within 0.02 percentage points of the factory curve on every workload, with the same peak temperature and cooling power within ±0.3% (−1.1% on the long export).
+- **Both triggers are needed.** In the GPU-heavy case the CPU never reaches the 60% load trigger; the heatsink trigger catches it, and throttling stays at zero.
+- **Pure RL's failure is systematic,** not specific to one scenario: it loses 1.7–12% of the work on five of six workloads with every seed, and in the hot-call and GPU-heavy cases it can also use up to 19% *more* cooling power, because a slow fan lets the chip run hot and leak.
+- **Caveat:** "within 0.02 points" is not "never worse". On gaming with a 20 W GPU the shipped controller throttles 1.60% against 1.58%, a difference whose 95% CI excludes zero. It is far below anything a user would notice, but it is reported as measured.
+
 ## Shipped configuration
 
 1. **Lookup table:** die temperature (8 bins) × 30 s load (5 bins) × heatsink temperature (6 bins) = 240 cells, distilled from v2 RL. 39% of cells are visited in training; the rest use factory values.
@@ -140,7 +162,7 @@ The key was to react to signals of *sustained* heat (load average, heatsink temp
 - **Not calibrated on hardware.** The thermal model has two nodes and parameters chosen within plausible ranges. The leakage-vs-temperature curve matters most, since two thirds of the saving depends on it. The ranking of controllers is more trustworthy than the absolute watts and degrees.
 - **The absolute saving is small.** 0.15 W is about 1–2% more battery life under light use. Halving the loud time and cutting start-ups by 60% may matter more to users.
 - **Noise varies across seeds.** Energy savings are consistent across three seeds (−3.7%, −4.8%, −4.2%), but one seed is louder than factory (14.3% vs 10.8% above 40 dBA). Seed selection belongs on a validation set, with the test set used once.
-- **The handover thresholds were chosen after looking at the stress tests,** so "gaming" is no longer fully unseen. Hardware validation should use a fresh set of heavy workloads.
+- **The handover thresholds were chosen on the stress tests.** I checked them on six held-out heavy workloads (above), but those are still simulated; hardware validation should use real heavy workloads.
 - **Not modelled:** total sensor failure, chassis skin temperature, separate GPU fan control, AC vs. battery power modes, fan tone.
 
 ## Repository layout
@@ -153,6 +175,7 @@ fan_lab/
   train_main.py        train one agent (v1 or v2, any seed)
   run_experiments.py   all controllers x all conditions; lookup-table distillation
   handover_test.py     ablation of the sustained-load handover rule
+  holdout_test.py      independent validation on held-out heavy workloads
   idle_silent.py       "silent at idle" product variant
   final_eval.py        final comparison, 3 seeds
   make_figures.py      regenerates figures/
@@ -172,6 +195,7 @@ python fan_lab/train_main.py 0 v2     # also seeds 1 and 2
 
 python fan_lab/run_experiments.py --seed 0   # full comparison, all stress tests
 python fan_lab/handover_test.py 0            # handover ablation
+python fan_lab/holdout_test.py               # held-out heavy workloads, 3 seeds
 python fan_lab/idle_silent.py                # silent-idle variant
 python fan_lab/final_eval.py                 # final table, 3 seeds
 python fan_lab/make_figures.py               # charts
