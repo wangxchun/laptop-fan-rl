@@ -150,7 +150,7 @@ The handover thresholds (60% load, 60 °C heatsink) were chosen by comparing var
 
 ## Shipped configuration
 
-1. **Lookup table:** die temperature (8 bins) × 30 s load (5 bins) × heatsink temperature (6 bins) = 240 cells, distilled from v2 RL. 39% of cells are visited in training; the rest use factory values.
+1. **Lookup table:** $\color{RoyalBlue}\text{die temperature}$ (8 bins) × $\color{RoyalBlue}\text{30 s load}$ (5 bins) × $\color{RoyalBlue}\text{heatsink temperature}$ (6 bins) = 240 cells, distilled from v2 RL. 39% of cells are visited in training; the rest use factory values.
 2. **Rule 1:** die above 90 °C → full speed.
 3. **Rule 2:** fan command changes by at most 1,500 rpm per 2 s step, to avoid audible pumping.
 4. **Rule 3:** 2-minute load > 60% or heatsink > 60 °C → never slower than the factory curve.
